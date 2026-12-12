@@ -1,6 +1,6 @@
 # Simonka - base de nomes da Anatel
 # Lê o estacoes_licenciadas.zip da Anatel, pega o Estacoes_Radioamador.csv e gera
-# radioamadores.tsv (indicativo <TAB> nome completo <TAB> município <TAB> UF), uma linha por indicativo.
+# radioamadores.tsv (indicativo <TAB> nome completo <TAB> município <TAB> UF da estação <TAB> UF da entidade), uma linha por indicativo.
 import csv, io, re, sys, zipfile
 
 ZIP = sys.argv[1] if len(sys.argv) > 1 else 'estacoes.zip'
@@ -45,13 +45,14 @@ def coluna(*partes):   # primeira coluna cujo cabeçalho tem todas as partes
     return None
 c_mun = coluna('munic', 'esta')
 c_uf = coluna('uf', 'esta')
+c_ufent = coluna('uf', 'entidade')
 c_data = coluna('ltimo', 'licenc')
 print(f'Indicativo: {cab[c_ind]!r} | Nome: {cab[c_nome]!r} | Município: {c_mun is not None and cab[c_mun]!r} | '
       f'UF: {c_uf is not None and cab[c_uf]!r} | Data: {c_data is not None and cab[c_data]!r}')
 
 def campo(l, i):
     v = l[i].strip() if i is not None and i < len(l) else ''
-    return '' if v.upper() in ('N/I', '-', 'NULL') else ' '.join(v.split())
+    return '' if v.upper() in ('N/I', 'N/A', 'NA', '-', 'NULL', 'NONE') else ' '.join(v.split())
 def data(l):   # dd/mm/aaaa -> aaaammdd (para achar a estação licenciada mais recente)
     m = re.match(r'(\d{1,2})/(\d{1,2})/(\d{4})', campo(l, c_data))
     return f'{m[3]}{int(m[2]):02d}{int(m[1]):02d}' if m else ''
@@ -65,13 +66,14 @@ for l in dados:
     nome = campo(l, c_nome)
     if not (IND.match(ind) and nome):
         continue
-    reg = (bool(campo(l, c_mun)), data(l), nome, campo(l, c_mun), campo(l, c_uf).upper())
+    mun = campo(l, c_mun)
+    reg = (bool(mun), data(l), nome, mun, campo(l, c_uf).upper() if mun else '', campo(l, c_ufent).upper())
     if ind not in base or reg[:2] > base[ind][:2]:
         base[ind] = reg
 with open(SAIDA, 'w', encoding='utf-8', newline='\n') as f:
     for ind in sorted(base):
-        _, _, nome, mun, uf = base[ind]
-        f.write(f'{ind}\t{nome}\t{mun}\t{uf}\n')
+        _, _, nome, mun, uf, ufent = base[ind]
+        f.write(f'{ind}\t{nome}\t{mun}\t{uf}\t{ufent}\n')
 print(f'{SAIDA}: {len(base)} indicativos, {sum(1 for r in base.values() if r[3])} com município')
 if len(base) < 1000:
     sys.exit('Poucos indicativos: algo mudou no arquivo da Anatel. Nada foi publicado.')
