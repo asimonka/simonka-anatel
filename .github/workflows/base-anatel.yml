@@ -1,0 +1,31 @@
+name: Base Anatel
+
+on:
+  schedule:
+    - cron: '17 6 * * *'   # todo dia, 03:17 no horário de Brasília
+  workflow_dispatch:        # botão "Run workflow" para rodar na hora
+
+permissions:
+  contents: write
+
+jobs:
+  gerar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Baixar o zip da Anatel
+        run: |
+          curl -fL --retry 3 --retry-delay 30 -o estacoes.zip \
+            "https://www.anatel.gov.br/dadosabertos/paineis_de_dados/outorga_e_licenciamento/estacoes_licenciadas.zip"
+          ls -lh estacoes.zip
+
+      - name: Gerar a base de nomes
+        run: python3 gerar_base.py estacoes.zip
+
+      - name: Publicar (só se mudou)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add radioamadores.tsv
+          git diff --cached --quiet || (git commit -m "Base Anatel $(date +%F)" && git push)
