@@ -1,7 +1,7 @@
 # Simonka - base de nomes da Anatel
 # Lê o estacoes_licenciadas.zip da Anatel, pega o Estacoes_Radioamador.csv e gera
-# radioamadores.tsv (indicativo <TAB> nome completo), uma linha por indicativo.
-import csv, io, re, sys, zipfile, collections
+# radioamadores.tsv (indicativo <TAB> nome completo <TAB> município <TAB> UF), uma linha por indicativo.
+import csv, io, re, sys, zipfile
 
 ZIP = sys.argv[1] if len(sys.argv) > 1 else 'estacoes.zip'
 SAIDA = 'radioamadores.tsv'
@@ -38,19 +38,40 @@ def nota(i):
     espacos = sum(1 for l in teste if i < len(l) and ' ' in l[i].strip())
     return espacos + (10**6 if any(p in h for p in ('entidade', 'titular', 'razao', 'razão')) else 0)
 c_nome = max(range(len(cab)), key=nota)
-print(f'Indicativo: coluna {cab[c_ind]!r} | Nome: coluna {cab[c_nome]!r}')
+def coluna(*partes):   # primeira coluna cujo cabeçalho tem todas as partes
+    for i, h in enumerate(cab):
+        if all(p in h.lower() for p in partes):
+            return i
+    return None
+c_mun = coluna('munic', 'esta')
+c_uf = coluna('uf', 'esta')
+c_data = coluna('ltimo', 'licenc')
+print(f'Indicativo: {cab[c_ind]!r} | Nome: {cab[c_nome]!r} | Município: {c_mun is not None and cab[c_mun]!r} | '
+      f'UF: {c_uf is not None and cab[c_uf]!r} | Data: {c_data is not None and cab[c_data]!r}')
 
+def campo(l, i):
+    v = l[i].strip() if i is not None and i < len(l) else ''
+    return '' if v.upper() in ('N/I', '-', 'NULL') else ' '.join(v.split())
+def data(l):   # dd/mm/aaaa -> aaaammdd (para achar a estação licenciada mais recente)
+    m = re.match(r'(\d{1,2})/(\d{1,2})/(\d{4})', campo(l, c_data))
+    return f'{m[3]}{int(m[2]):02d}{int(m[1]):02d}' if m else ''
+
+# um registro por indicativo: o da estação licenciada mais recentemente (que tenha município)
 base = {}
 for l in dados:
     if max(c_ind, c_nome) >= len(l):
         continue
     ind = l[c_ind].strip().upper()
-    nome = ' '.join(l[c_nome].split())
-    if IND.match(ind) and nome:
-        base.setdefault(ind, collections.Counter())[nome] += 1
+    nome = campo(l, c_nome)
+    if not (IND.match(ind) and nome):
+        continue
+    reg = (bool(campo(l, c_mun)), data(l), nome, campo(l, c_mun), campo(l, c_uf).upper())
+    if ind not in base or reg[:2] > base[ind][:2]:
+        base[ind] = reg
 with open(SAIDA, 'w', encoding='utf-8', newline='\n') as f:
     for ind in sorted(base):
-        f.write(f'{ind}\t{base[ind].most_common(1)[0][0]}\n')
-print(f'{SAIDA}: {len(base)} indicativos')
+        _, _, nome, mun, uf = base[ind]
+        f.write(f'{ind}\t{nome}\t{mun}\t{uf}\n')
+print(f'{SAIDA}: {len(base)} indicativos, {sum(1 for r in base.values() if r[3])} com município')
 if len(base) < 1000:
     sys.exit('Poucos indicativos: algo mudou no arquivo da Anatel. Nada foi publicado.')
